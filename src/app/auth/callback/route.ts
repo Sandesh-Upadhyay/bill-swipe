@@ -12,7 +12,8 @@ import { safeNextPath } from "@/lib/auth/redirects";
  */
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
-  const next = safeNextPath(url.searchParams.get("next"));
+  const nextParam = url.searchParams.get("next");
+  const next = safeNextPath(nextParam);
   const login = (reason: string) => NextResponse.redirect(new URL(`/login?error=${reason}&next=${encodeURIComponent(next)}`, url.origin));
 
   if (!isSupabaseConfigured) return login("not_configured");
@@ -45,6 +46,11 @@ export async function GET(request: NextRequest) {
     }
     if (profile && !profile.onboarded) {
       return NextResponse.redirect(new URL(`/onboarding?next=${encodeURIComponent(next)}`, url.origin));
+    }
+    // Admins with no specific destination land in the admin console (is_admin() is checked in the database).
+    if (!nextParam) {
+      const { data: isAdmin } = await supabase.rpc("is_admin");
+      if (isAdmin === true) return NextResponse.redirect(new URL("/admin", url.origin));
     }
   }
   return NextResponse.redirect(new URL(next, url.origin));

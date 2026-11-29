@@ -20,6 +20,7 @@ export async function getSiteUrl() {
 }
 
 /** Callback URL that exchanges an auth code for a session, then continues to `next`. */
-export async function authCallbackUrl(next: string) {
-  return `${await getSiteUrl()}/auth/callback?next=${encodeURIComponent(next)}`;
+export async function authCallbackUrl(next?: string) {
+  const base = `${await getSiteUrl()}/auth/callback`;
+  return next ? `${base}?next=${encodeURIComponent(next)}` : base;
 }

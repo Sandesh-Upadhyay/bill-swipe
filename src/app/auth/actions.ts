@@ -66,6 +66,9 @@ async function loadProfile(supabase: Awaited<ReturnType<typeof createClient>>): 
 
 function landingFor(profile: AuthProfile, next: string | undefined) {
   if (!profile.onboarded) return `/onboarding?next=${encodeURIComponent(safeNextPath(next))}`;
+  // Admins land in the admin console unless they were heading somewhere specific.
+  // UI convenience only: /admin itself re-checks is_admin() on the server.
+  if (profile.isAdmin && !next) return "/admin";
   const fallback = profile.mode === "requester" ? "/dashboard/requester" : "/discover";
   return safeNextPath(next, fallback);
 }
@@ -175,7 +178,8 @@ export async function signInWithGoogleAction(nextRaw?: string): Promise<ActionRe
   const supabase = await createClient({ remember: true });
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: await authCallbackUrl(safeNextPath(nextRaw)) },
+    // No `next` when none was asked for, so the callback can pick the landing page (e.g. /admin for admins).
+    options: { redirectTo: await authCallbackUrl(nextRaw ? safeNextPath(nextRaw) : undefined) },
   });
   if (error || !data?.url) return { ok: false, error: authErrorMessage(error, "Google sign-in isn't available right now."), code: error?.code };
   await clearDemoCookie();

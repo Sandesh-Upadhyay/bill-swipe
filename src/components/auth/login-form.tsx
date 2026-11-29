@@ -61,10 +61,13 @@ export function LoginForm() {
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">Signed in as {session.name}</p>
             <p className="text-xs capitalize text-muted-foreground">
-              {session.role} · {session.source === "supabase" ? "account" : "demo"}
+              {session.role} · {session.source === "supabase" ? (session.isAdmin ? "admin account" : "account") : "demo"}
             </p>
           </div>
-          <Button size="sm" onClick={() => router.push(next ?? defaultRouteFor(session.role))}>
+          <Button
+            size="sm"
+            onClick={() => router.push(next ?? (session.source === "supabase" && session.isAdmin ? "/admin" : defaultRouteFor(session.role)))}
+          >
             Continue <ArrowRight />
           </Button>
         </div>
