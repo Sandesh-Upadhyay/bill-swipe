@@ -17,6 +17,8 @@ import { FilterSelect, ResultCount, SearchInput, TableEmpty, Toolbar } from "@/c
 import { RequestDetailDrawer } from "@/components/admin/request-detail-drawer";
 import { useModeration } from "@/components/admin/moderation-actions";
 import { useModeratorName } from "@/components/admin/use-review";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveReportsPage } from "@/components/admin/live/live-reports";
 
 type PendingAction = { kind: "resolved" | "dismissed" | "flag"; report: RequestReport } | null;
 
@@ -30,7 +32,13 @@ function ReportStatusBadge({ status }: { status: RequestReport["status"] }) {
   return <Badge className={`capitalize ${tone}`}>{status}</Badge>;
 }
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminReportsPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveReportsPage /> : <DemoAdminReportsPage />;
+}
+
+function DemoAdminReportsPage() {
   const reports = useRequestsStore((s) => s.reports);
   const requests = useRequestsStore((s) => s.requests);
   const setReportStatus = useRequestsStore((s) => s.setReportStatus);

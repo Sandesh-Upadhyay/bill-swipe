@@ -1,4 +1,4 @@
-# Supabase setup — BillSwipe v2.0 (Phases 1–2)
+# Supabase setup — BillSwipe v2.0 (Phases 1–3)
 
 Phase 1 adds the Supabase **backend foundation** only: database schema, security, storage, server functions, seed data and tests. The app's screens still run on the existing demo data (Zustand + LocalStorage) and work exactly as before, with or without Supabase configured. Wiring screens to Supabase is Phase 2.
 
@@ -23,7 +23,7 @@ Related docs: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY.md](SECURITY
 |---|---|
 | 1 ✅ | Schema, RLS, grants, storage, server functions, dev seed, tests, docs. Supabase clients + session-refresh proxy that are **inactive until configured**. No UI changes. |
 | 2 ✅ | Supabase Auth (email + Google), profiles and donor/requester switching backed by the database, server-side route protection, demo mode kept separate. See AUTHENTICATION_SETUP.md. |
-| 3 | Data layer: requests, discovery, swipes, saved, contributions (via RPCs) and notifications read from Supabase, replacing the matching Zustand stores one at a time. |
+| 3 ✅ | Core loop on real data for real accounts: submit (private documents) → moderator review with reasons → discover → swipe / save / pledge → reports & blocks → notifications (in-app + email outbox) → requester and donor dashboards. Demo mode unchanged. See §9. |
 | 4 | Document upload to the private bucket + reviewer previews via signed URLs; admin panel on the admin RPCs and `admin_audit_logs`. |
 | 5 | Remove demo-only stores/mock data from production builds; keep the seed for local development. |
 
@@ -111,7 +111,41 @@ pnpm lint               # ESLint (Next.js core-web-vitals + TypeScript rules)
 - Storage file-size and MIME limits are enforced by the Storage API (from bucket settings), so they're checked as bucket configuration, not by uploading files.
 - The shim implements a subset of pgTAP (`plan`, `ok`, `is`, `isnt`, `throws_ok`, `lives_ok`, `finish`); the tests use only these, so they run unchanged under real pgTAP.
 
-## 8. Generate TypeScript types (after linking)
+## 8. Phase 3 (migration 6) — apply to DEVELOPMENT first
+
+`supabase/migrations/20261129000001_core_loop.sql` adds user blocks, rate limits, duplicate detection, the
+append-only `request_decisions` table, notification kinds + idempotency, the `email_outbox`, `pledges`, and the
+discovery/dashboard/admin functions. It also closes the Phase 1 `record_simulated_contribution` RPC to clients
+(pledges replace it, so nothing inflates `amount_raised`).
+
+### Development vs production
+
+Today `localhost` and the live site use the **same** Supabase project. Before applying migration 6:
+
+1. Create a second project for development (e.g. `billswipe-dev`).
+2. Apply migrations 1–6 there (SQL Editor, in order, or `supabase link` + `supabase db push`).
+3. Point `.env.local` at the dev project (URL + publishable key). Keep Vercel pointed at production.
+4. Create separate requester / donor / admin **test accounts in the dev project only** (grant admin there with the
+   SQL in §5). Never use production accounts for testing, and never run `seed.sql` against production.
+5. When the dev project checks out, apply migration 6 to production (dry-run first), then deploy.
+
+### Notification emails (server-only secrets)
+
+Emails are queued in `public.email_outbox` (one row per idempotency key) and sent by
+`src/lib/email/dispatch.ts` right after user actions and from `/api/notifications/dispatch` (Vercel Cron, daily
+retry sweep — `vercel.json`). Set these in Vercel → Environment Variables (never `NEXT_PUBLIC_`):
+
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_SECRET_KEY` | Service-role key, used ONLY by the dispatcher to claim jobs and look up addresses |
+| `RESEND_API_KEY` | Resend API key |
+| `EMAIL_FROM` | e.g. `BillSwipe <no-reply@yourdomain.com>` on a Resend-verified domain |
+| `CRON_SECRET` | 32+ random characters; Vercel Cron sends it as a Bearer token |
+
+Without them, in-app notifications still work and emails wait (expiring after 3 days). Delivery status is on the
+admin overview. Users can turn notification emails off on their profile page.
+
+## 9. Generate TypeScript types (after linking)
 
 ```bash
 supabase gen types typescript --linked > src/lib/supabase/database.types.ts

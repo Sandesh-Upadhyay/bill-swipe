@@ -40,10 +40,13 @@ export function DiscoverFilters({
   value,
   onChange,
   allowUnverified,
+  live,
 }: {
   value: DiscoverFilterState;
   onChange: (v: DiscoverFilterState) => void;
   allowUnverified: boolean;
+  /** Real accounts: every card is moderator-reviewed, so the demo-only "approved only" switch is hidden. */
+  live?: boolean;
 }) {
   const currencyDisplay = usePreferencesStore((s) => s.currencyDisplay);
   const setCurrencyDisplay = usePreferencesStore((s) => s.setCurrencyDisplay);
@@ -103,20 +106,24 @@ export function DiscoverFilters({
         </div>
       </section>
       <section className="grid gap-4" aria-label="More options">
-        <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="approved-only" className="grid gap-1">
-            Demo-approved only
-            <span className="text-xs font-normal text-muted-foreground">
-              {allowUnverified ? "Hide pending and unverified requests" : "Unverified requests are hidden by moderators"}
-            </span>
-          </Label>
-          <Switch
-            id="approved-only"
-            checked={value.approvedOnly || !allowUnverified}
-            disabled={!allowUnverified}
-            onCheckedChange={(v) => onChange({ ...value, approvedOnly: v })}
-          />
-        </div>
+        {live ? (
+          <p className="text-xs text-muted-foreground">Every request here was reviewed by a BillSwipe moderator before it was published.</p>
+        ) : (
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="approved-only" className="grid gap-1">
+              Demo-approved only
+              <span className="text-xs font-normal text-muted-foreground">
+                {allowUnverified ? "Hide pending and unverified requests" : "Unverified requests are hidden by moderators"}
+              </span>
+            </Label>
+            <Switch
+              id="approved-only"
+              checked={value.approvedOnly || !allowUnverified}
+              disabled={!allowUnverified}
+              onCheckedChange={(v) => onChange({ ...value, approvedOnly: v })}
+            />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="usd" className="grid gap-1">
             Show USD equivalent

@@ -8,21 +8,34 @@ import { cn, daysUntil, dueLabel } from "@/lib/utils";
 import { RequestCover, SaveButton } from "@/components/requests/request-card";
 import { CategoryBadge, CountryLabel, FictionalTag, VerificationBadge } from "@/components/requests/badges";
 import { FundingProgress, Money } from "@/components/requests/money";
+import { isLiveRequest } from "@/components/requests/live-mode";
 
 export const SWIPE_THRESHOLD = 110;
 export type ExitDirection = SwipeDirection | "up" | "stack";
 /** Minimum time between deck actions, so a double-tap can't respond to two cards. */
 export const ACTION_LOCK_MS = 280;
 
-export function SwipeCardBody({ request, compact }: { request: BillRequest; compact?: boolean }) {
+export function SwipeCardBody({
+  request,
+  compact,
+  saved,
+  onToggleSave,
+}: {
+  request: BillRequest;
+  compact?: boolean;
+  /** Controlled bookmark state from the deck. */
+  saved?: boolean;
+  onToggleSave?: () => void;
+}) {
+  const live = isLiveRequest(request);
   return (
     <RequestCover request={request} className="size-full">
       <div className="absolute inset-x-4 top-4 flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <VerificationBadge state={request.verification} onDark />
-          <FictionalTag className="bg-black/30 text-white backdrop-blur" />
+          {!live && <FictionalTag className="bg-black/30 text-white backdrop-blur" />}
         </div>
-        {!compact && <SaveButton requestId={request.id} onDark />}
+        {!compact && <SaveButton requestId={request.id} onDark saved={saved} onToggle={onToggleSave} initialSaved={request.live?.saved} />}
       </div>
       <div className="absolute inset-x-0 bottom-0 grid gap-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent p-5 pt-16 text-white">
         <div className="flex flex-wrap items-center gap-2">
@@ -50,11 +63,17 @@ export function SwipeCardBody({ request, compact }: { request: BillRequest; comp
             {request.summary}
           </p>
         )}
-        <FundingProgress raised={request.amountRaised} goal={request.amount} currency={request.currency} onDark />
+        <FundingProgress raised={request.amountRaised} goal={request.amount} currency={request.currency} onDark pledged={live} />
         <div className="flex items-center justify-between text-xs text-white/70">
-          <span className="inline-flex items-center gap-1.5">
-            <Users className="size-3.5" /> {request.supporters} supporters (simulated)
-          </span>
+          {live ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Heart className="size-3.5" /> {request.live?.interestedCount ?? 0} interested · {request.live?.pledgersCount ?? 0} pledged
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="size-3.5" /> {request.supporters} supporters (simulated)
+            </span>
+          )}
           {!compact && (
             <span className="inline-flex items-center gap-1">
               <ChevronUp className="size-3.5" /> Swipe up for story
@@ -125,12 +144,16 @@ export function SwipeCard({
   onOpen,
   reducedMotion,
   enterFrom = "stack",
+  saved,
+  onToggleSave,
 }: {
   request: BillRequest;
   onSwipe: (dir: SwipeDirection) => void;
   onOpen: () => void;
   reducedMotion: boolean;
   enterFrom?: EnterFrom;
+  saved?: boolean;
+  onToggleSave?: () => void;
 }) {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -203,7 +226,7 @@ export function SwipeCard({
           className="left-1/2 top-1/3 -translate-x-1/2 border-sky-300 bg-sky-500/20 text-sky-100"
           icon={<ChevronUp className="size-5" />}
         />
-        <SwipeCardBody request={request} />
+        <SwipeCardBody request={request} saved={saved} onToggleSave={onToggleSave} />
       </div>
     </motion.div>
   );

@@ -1,4 +1,4 @@
-# Security model — BillSwipe v2.0 (Phases 1–2)
+# Security model — BillSwipe v2.0 (Phases 1–3)
 
 ## Principles
 
@@ -111,9 +111,35 @@ Execute privileges are granted explicitly per function.
 - **Admin can't be self-granted.** Not at sign-up (metadata is ignored), not by profile edits (no column grant, guard trigger), not by URL or client state.
 - **No secrets in code or logs.** Only the publishable key is used. Passwords, tokens and session values are never logged or returned by actions.
 
+## Core loop (Phase 3)
+
+- **Blocking.** `user_blocks` + `can_interact_with_request()`: a block hides each user's requests from the other and
+  stops swipes, saves and pledges in both directions (enforced in RLS policies and RPCs). Users can't see who blocked them.
+- **Rate limits** (trigger, SQLSTATE 54000): 3 requests/day and 5 open requests per user; 5 documents per request and
+  20 uploads/day; 10 reports/day; 20 pledges/day; 50 blocks/day.
+- **Duplicates.** An identical open request (same title + amount) is rejected; similar ones trigger a warning before
+  submitting. Each document's SHA-256 is computed **on the server** from the stored file (whose real type is checked by
+  its magic bytes); the same file on another request is logged for moderators and shown in review "signals".
+- **Decisions.** `admin_decide_request` requires a passing three-check review to approve, and a reason code plus an
+  8+ character message to reject or request more information. Every decision is written to `request_decisions`
+  (append-only, even for the database owner) and to the audit log. Requests with a decision history can't be deleted.
+- **Document preview.** `admin_open_document()` checks admin rights, forbids opening your own document, writes a
+  `view_document` audit entry and returns the path; the server signs a 60-second URL (Storage RLS re-checks `is_admin()`).
+- **Discovery projection.** `discover_feed()` / `get_public_request()` return a fixed column list: no documents,
+  moderation notes, emails or requester ids. Only active, moderator-approved, unflagged requests from active users.
+- **Pledges, not payments.** `pledges.is_simulated` must be true and `stage = 'paid'` is blocked by a CHECK
+  constraint until a real, audited payment integration exists. Pledges never change `amount_raised`. Clients can no
+  longer call the Phase 1 simulated-contribution RPCs.
+- **Notifications.** Created only by SECURITY DEFINER functions, idempotent per `dedupe_key`. Emails go through
+  `email_outbox` (unique idempotency key; retries with backoff; statuses pending/sending/sent/failed/skipped).
+  Only the service role can claim or complete email jobs; admins can read delivery status. The service-role key is
+  used only by `src/lib/email/dispatch.ts`, server-side.
+- **Function privileges.** Every function created in migration 6 is explicitly revoked from `public`, `anon` and
+  `authenticated`, then granted only where needed (new functions are otherwise executable by PUBLIC by default).
+
 ## Testing
 
-`supabase/tests/database/` holds 135 assertions in 6 files (06 covers Phase 2 profile creation and editing rules), plus `tests/unit/auth-helpers.test.ts` for redirect and cookie safety. Together they cover:
+`supabase/tests/database/` holds 190 assertions in 7 files (06 covers Phase 2 profiles; 07 covers the Phase 3 core loop), plus `tests/unit/auth-helpers.test.ts` for redirect and cookie safety. Together they cover:
 - unauthorised access as anon and as other users
 - ownership
 - column-grant and guard-trigger bypass attempts

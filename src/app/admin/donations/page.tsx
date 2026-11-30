@@ -10,6 +10,8 @@ import { useRequestsStore } from "@/store/requests-store";
 import { formatCurrency, formatDate, toUsd } from "@/lib/utils";
 import { FilterSelect, ResultCount, SearchInput, SortableHead, TableEmpty, Toolbar, sortBy, useSort } from "@/components/admin/table-tools";
 import { RequestDetailDrawer } from "@/components/admin/request-detail-drawer";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LivePledgesNotice } from "@/components/admin/live/live-placeholders";
 
 type SortKey = "createdAt" | "usd" | "donorName";
 type KindFilter = "all" | "simulated" | "commitment";
@@ -26,7 +28,13 @@ function KindBadge({ c }: { c: Contribution }) {
   return <Badge className={`capitalize ${tone}`}>Commitment · {c.status}</Badge>;
 }
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminDonationsPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LivePledgesNotice /> : <DemoAdminDonationsPage />;
+}
+
+function DemoAdminDonationsPage() {
   const contributions = useContributionsStore((s) => s.contributions);
   const requests = useRequestsStore((s) => s.requests);
   const [q, setQ] = React.useState("");

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/primitives";
 import { ActivityFeed, OwnRequestCard } from "@/components/dashboard/requester-sections";
 import { RequesterWelcome, TAB_EMPTY } from "@/components/dashboard/requester-welcome";
+import { LiveRequesterDashboard } from "@/components/dashboard/live-requester";
 import {
   ChartCard,
   FundingByRequestChart,
@@ -217,10 +218,17 @@ function RequesterDashboard() {
   );
 }
 
+/** Real accounts read their requests from Supabase; demo accounts keep the browser-only stores. */
+function RequesterDashboardSwitch() {
+  const session = useAuthStore((s) => s.session)!;
+  if (session.source === "supabase") return <LiveRequesterDashboard name={session.name} userId={session.userId} />;
+  return <RequesterDashboard />;
+}
+
 export default function RequesterDashboardPage() {
   return (
     <RequireAuth>
-      <RequesterDashboard />
+      <RequesterDashboardSwitch />
     </RequireAuth>
   );
 }

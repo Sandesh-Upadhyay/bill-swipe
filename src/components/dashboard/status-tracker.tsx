@@ -1,6 +1,15 @@
 import { Check, CircleAlert, Undo2, X } from "lucide-react";
 import type { BillRequest } from "@/lib/types";
+import type { RequestDecision } from "@/lib/live/types";
 import { cn, formatDate } from "@/lib/utils";
+
+/** Real requests: the facts the tracker is built from (instead of guessing from the status alone). */
+export interface LiveTrackerInfo {
+  isDraft: boolean;
+  decisions: RequestDecision[];
+  publishedAt?: string | null;
+  pledgedTotal: number;
+}
 
 type StepState = "done" | "current" | "attention" | "failed" | "upcoming";
 
@@ -29,6 +38,66 @@ function stepsFor(r: BillRequest): Step[] {
   }
 }
 
+/** Real requests: steps from the stored decisions and publish date. The last step is about pledges, never payments. */
+function liveStepsFor(r: BillRequest, info: LiveTrackerInfo): Step[] {
+  const short = (iso: string) => formatDate(iso, { day: "numeric", month: "short" });
+  const decisions = [...info.decisions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const latest = decisions[0];
+  const approved = decisions.find((d) => d.decision === "approve");
+  const fully = r.amount > 0 && info.pledgedTotal >= r.amount;
+  const goal: Step = fully
+    ? { label: "Fully pledged", state: "done", note: "Pledges, not payments" }
+    : { label: "Fully pledged", state: "upcoming" };
+  const submitted: Step = { label: "Submitted", state: "done", note: short(r.createdAt) };
+  if (info.isDraft) {
+    return [{ label: "Not submitted", state: "attention", note: "Draft" }, { label: "In review", state: "upcoming" }, { label: "Live", state: "upcoming" }, goal];
+  }
+  switch (r.status) {
+    case "pending_review":
+      return [
+        submitted,
+        { label: "In review", state: "current", note: latest?.decision === "request_info" ? "Resubmitted" : "With a BillSwipe moderator" },
+        { label: "Live", state: "upcoming" },
+        goal,
+      ];
+    case "needs_info":
+      return [
+        submitted,
+        { label: "In review", state: "attention", note: latest ? `More info requested · ${short(latest.createdAt)}` : "More info requested" },
+        { label: "Live", state: "upcoming" },
+        goal,
+      ];
+    case "rejected":
+      return [
+        submitted,
+        { label: "Not approved", state: "failed", note: latest ? short(latest.createdAt) : "See moderator note" },
+        { label: "Live", state: "upcoming" },
+        goal,
+      ];
+    case "active":
+      return [
+        submitted,
+        { label: "Approved", state: "done", note: approved ? short(approved.createdAt) : undefined },
+        { label: "Live", state: fully ? "done" : "current", note: info.publishedAt ? `Since ${short(info.publishedAt)}` : "Visible in Discover" },
+        goal,
+      ];
+    case "completed":
+      return [
+        submitted,
+        { label: "Approved", state: "done", note: approved ? short(approved.createdAt) : undefined },
+        { label: "Live", state: "done", note: info.publishedAt ? short(info.publishedAt) : undefined },
+        { label: "Completed", state: "done" },
+      ];
+    case "withdrawn":
+      return [
+        submitted,
+        approved ? { label: "Approved", state: "done", note: short(approved.createdAt) } : { label: "Review", state: latest ? "done" : "upcoming" },
+        { label: "Withdrawn", state: "failed", note: "Hidden from donors" },
+        goal,
+      ];
+  }
+}
+
 const DOT: Record<StepState, string> = {
   done: "bg-primary text-primary-foreground border-primary",
   current: "bg-card text-primary border-primary ring-4 ring-primary/15",
@@ -38,8 +107,8 @@ const DOT: Record<StepState, string> = {
 };
 
 /** Compact horizontal stepper showing where a request is in the review → live → funded journey. */
-export function StatusTracker({ request, className }: { request: BillRequest; className?: string }) {
-  const steps = stepsFor(request);
+export function StatusTracker({ request, className, live }: { request: BillRequest; className?: string; live?: LiveTrackerInfo }) {
+  const steps = live ? liveStepsFor(request, live) : stepsFor(request);
   const current = steps.findIndex((s) => s.state === "current" || s.state === "attention" || s.state === "failed");
   return (
     <ol className={cn("grid grid-cols-4 gap-1", className)} aria-label="Request progress">

@@ -9,6 +9,8 @@ import { EmptyState, PageContainer, PageHeader } from "@/components/layout/page-
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/primitives";
 import { RequestCard } from "@/components/requests/request-card";
+import { LiveSavedView } from "@/components/requests/live-saved-view";
+import { useIsLive } from "@/components/requests/live-mode";
 import type { BillRequest } from "@/lib/types";
 import { useAuthStore } from "@/store/auth-store";
 import { useRequestsStore } from "@/store/requests-store";
@@ -105,10 +107,15 @@ function SavedView() {
   );
 }
 
+function SavedSwitch() {
+  const live = useIsLive();
+  return live ? <LiveSavedView /> : <SavedView />;
+}
+
 export default function SavedPage() {
   return (
     <RequireAuth>
-      <SavedView />
+      <SavedSwitch />
     </RequireAuth>
   );
 }

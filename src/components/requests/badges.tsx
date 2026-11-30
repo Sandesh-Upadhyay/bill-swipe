@@ -16,17 +16,23 @@ const VERIFICATION_META: Record<
     tone: "bg-emerald-500/14 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300",
     help: "Approved by a moderator inside this prototype. This is NOT an independent verification of the person or bill.",
   },
+  reviewed: {
+    label: "Moderator-reviewed",
+    icon: BadgeCheck,
+    tone: "bg-emerald-500/14 text-emerald-700 ring-emerald-500/25 dark:text-emerald-300",
+    help: "A BillSwipe moderator reviewed this request and its bill document and approved it. This is not an independent identity or financial verification.",
+  },
   pending: {
     label: "Review pending",
     icon: Clock,
     tone: "bg-amber-500/14 text-amber-800 ring-amber-500/25 dark:text-amber-300",
-    help: "Waiting for moderator review in the demo. Treat with care.",
+    help: "Waiting for a moderator to review this request and its bill document.",
   },
   rejected: {
     label: "Rejected",
     icon: ShieldAlert,
     tone: "bg-red-500/12 text-red-700 ring-red-500/25 dark:text-red-300",
-    help: "A demo moderator rejected this request.",
+    help: "A moderator did not approve this request.",
   },
   unverified: {
     label: "Unverified",

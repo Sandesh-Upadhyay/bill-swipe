@@ -5,10 +5,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Ban, Flag, MoreHorizontal } from "lucide-react";
+import { Ban, Flag, Loader2, MoreHorizontal } from "lucide-react";
 import type { BillRequest } from "@/lib/types";
 import { REPORT_REASONS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { blockRequesterAction, reportRequestAction } from "@/lib/live/actions/discover";
 import { Button } from "@/components/ui/button";
 import {
   ConfirmDialog,
@@ -37,13 +38,30 @@ type ReportValues = z.infer<typeof reportSchema>;
 
 export function ReportDialog({ request, open, onOpenChange }: { request: BillRequest; open: boolean; onOpenChange: (o: boolean) => void }) {
   const session = useAuthStore((s) => s.session);
+  const live = session?.source === "supabase";
   const report = useRequestsStore((s) => s.report);
   const form = useForm<ReportValues>({ resolver: zodResolver(reportSchema), defaultValues: { details: "" } });
   const reason = form.watch("reason");
+  const submitting = form.formState.isSubmitting;
 
-  const onSubmit = (v: ReportValues) => {
+  const onSubmit = async (v: ReportValues) => {
     if (!session) {
       toast.info("Log in to a demo account to report requests.");
+      return;
+    }
+    if (live) {
+      const res = await reportRequestAction({ requestId: request.id, reason: v.reason, details: v.details });
+      if (!res.ok) {
+        toast.error(res.error);
+        // A duplicate report is already with moderators, so there's nothing left to do here.
+        if (res.code === "duplicate") onOpenChange(false);
+        return;
+      }
+      toast.success("Report sent to BillSwipe moderators. Thank you.", {
+        description: "The requester isn't told who reported them.",
+      });
+      form.reset({ details: "" });
+      onOpenChange(false);
       return;
     }
     const res = report({ requestId: request.id, reporterId: session.userId, reason: v.reason, details: v.details });
@@ -88,8 +106,8 @@ export function ReportDialog({ request, open, onOpenChange }: { request: BillReq
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="destructive">
-              <Flag /> Submit report
+            <Button type="submit" variant="destructive" disabled={submitting}>
+              {submitting ? <Loader2 className="animate-spin" /> : <Flag />} Submit report
             </Button>
           </DialogFooter>
         </form>
@@ -111,10 +129,26 @@ export function SafetyMenu({
   onDark?: boolean;
 }) {
   const session = useAuthStore((s) => s.session);
+  const live = session?.source === "supabase";
   const block = useSavedStore((s) => s.block);
   const [reportOpen, setReportOpen] = React.useState(false);
   const [blockOpen, setBlockOpen] = React.useState(false);
-  const isOwn = session?.userId === request.userId;
+  const [blocking, setBlocking] = React.useState(false);
+  // Real requests never expose the requester's id; the server refuses actions on your own requests.
+  const isOwn = !live && session?.userId === request.userId;
+
+  const blockLive = async () => {
+    if (blocking) return;
+    setBlocking(true);
+    const res = await blockRequesterAction(request.id);
+    setBlocking(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`${request.name} is blocked`, { description: "You can unblock them from your donor dashboard." });
+    onBlocked?.();
+  };
 
   return (
     <>
@@ -136,7 +170,7 @@ export function SafetyMenu({
           </DropdownMenuItem>
           <DropdownMenuItem
             destructive
-            disabled={isOwn}
+            disabled={isOwn || blocking}
             onSelect={() => {
               if (!session) {
                 toast.info("Log in to a demo account to block requesters.");
@@ -154,11 +188,19 @@ export function SafetyMenu({
         open={blockOpen}
         onOpenChange={setBlockOpen}
         title={`Block ${request.name}?`}
-        description="You won't see requests from this person in Discover or Explore. You can unblock them from your profile."
+        description={
+          live
+            ? "You won't see each other's requests anywhere on BillSwipe, and you won't be able to swipe, save or pledge on their requests. They aren't told. You can unblock them any time from your donor dashboard."
+            : "You won't see requests from this person in Discover or Explore. You can unblock them from your profile."
+        }
         confirmLabel="Block"
         destructive
         onConfirm={() => {
           if (!session) return;
+          if (live) {
+            void blockLive();
+            return;
+          }
           block(session.userId, request.userId);
           toast.success(`${request.name} is blocked`);
           onBlocked?.();

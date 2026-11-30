@@ -14,6 +14,8 @@ import { ConfirmDialog } from "@/components/ui/overlays";
 import { Label, Separator, Switch } from "@/components/ui/primitives";
 import { useAdminStore } from "@/store/admin-store";
 import { resetAllDemoData } from "@/store";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveSettingsNotice } from "@/components/admin/live/live-placeholders";
 
 const schema = z.object({
   requireDocument: z.boolean(),
@@ -49,7 +51,13 @@ function ToggleRow({
   );
 }
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminSettingsPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveSettingsNotice /> : <DemoAdminSettingsPage />;
+}
+
+function DemoAdminSettingsPage() {
   const settings = useAdminStore((s) => s.settings);
   const updateSettings = useAdminStore((s) => s.updateSettings);
   const router = useRouter();

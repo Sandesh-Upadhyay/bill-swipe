@@ -4,7 +4,9 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { Ban, LogOut, Monitor, Moon, RotateCcw, ShieldCheck, Sun, Trash2 } from "lucide-react";
+import { Ban, LogOut, Mail, Monitor, Moon, RotateCcw, ShieldCheck, Sun, Trash2 } from "lucide-react";
+import { getEmailPreferenceAction, setEmailPreferenceAction } from "@/lib/live/actions/preferences";
+import { listBlockedUsersAction, unblockUserAction, type BlockedUser } from "@/lib/live/actions/discover";
 import type { Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { FORMAT_LOCALES, type FormatLocale } from "@/lib/i18n/locale";
@@ -182,7 +184,139 @@ export function PreferencesCard() {
   );
 }
 
+/** Real accounts: notification emails on/off (saved in the database; in-app notifications always appear). */
+export function EmailNotificationsCard() {
+  const [enabled, setEnabled] = React.useState<boolean | null>(null);
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    getEmailPreferenceAction().then((res) => {
+      if (active) setEnabled(res.ok ? res.enabled : true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const change = async (next: boolean) => {
+    const previous = enabled;
+    setEnabled(next);
+    setSaving(true);
+    const res = await setEmailPreferenceAction(next);
+    setSaving(false);
+    if (res.ok) toast.success(next ? "Notification emails turned on" : "Notification emails turned off");
+    else {
+      setEnabled(previous);
+      toast.error(res.error);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Mail className="size-4 text-primary" /> Email notifications
+        </CardTitle>
+        <CardDescription>Approvals, requests for more information, and donor interest. You&apos;ll always see notifications in the app.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <Label htmlFor="email-notifications">Send me notification emails</Label>
+            <p className="text-xs text-muted-foreground">Account emails (confirmations and password resets) are always sent.</p>
+          </div>
+          <Switch
+            id="email-notifications"
+            checked={enabled ?? true}
+            disabled={enabled === null || saving}
+            onCheckedChange={(v) => void change(v)}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SafetyCard({ session }: { session: Session }) {
+  if (session.source === "supabase") return <LiveSafetyCard />;
+  return <DemoSafetyCard session={session} />;
+}
+
+/** Real accounts: people you've blocked, from the database. */
+function LiveSafetyCard() {
+  const [items, setItems] = React.useState<BlockedUser[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const load = React.useCallback(async () => {
+    const res = await listBlockedUsersAction();
+    if (res.ok) {
+      setItems(res.items);
+      setError(null);
+    } else setError(res.error);
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    listBlockedUsersAction().then((res) => {
+      if (!active) return;
+      if (res.ok) setItems(res.items);
+      else setError(res.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const unblock = async (u: BlockedUser) => {
+    const res = await unblockUserAction(u.userId);
+    if (res.ok) {
+      toast.success(`${u.name} unblocked`);
+      void load();
+    } else toast.error(res.error);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ShieldCheck className="size-4 text-primary" /> Safety
+        </CardTitle>
+        <CardDescription>You and the people you block won&apos;t see each other&apos;s requests or be able to interact with them.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error ? (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed px-4 py-4 text-sm text-muted-foreground">
+            {error}
+            <Button size="sm" variant="outline" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        ) : items === null ? (
+          <p className="rounded-2xl border border-dashed px-4 py-6 text-sm text-muted-foreground">Loading…</p>
+        ) : items.length === 0 ? (
+          <p className="flex items-center gap-2 rounded-2xl border border-dashed px-4 py-6 text-sm text-muted-foreground">
+            <Ban className="size-4" /> You haven&apos;t blocked anyone.
+          </p>
+        ) : (
+          <ul className="grid gap-2">
+            {items.map((u) => (
+              <li key={u.userId} className="flex items-center gap-3 rounded-2xl border p-3">
+                <DemoAvatar seed={u.userId} label={u.name} className="size-9" />
+                <span className="flex-1 text-sm font-medium">{u.name}</span>
+                <Button size="sm" variant="outline" onClick={() => void unblock(u)}>
+                  Unblock
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DemoSafetyCard({ session }: { session: Session }) {
   const blocked = useBlockedIds(session.userId);
   const unblock = useSavedStore((s) => s.unblock);
   const users = useAdminStore((s) => s.users);

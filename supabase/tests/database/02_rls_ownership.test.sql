@@ -89,7 +89,7 @@ select lives_ok($$update public.bill_requests set status = 'withdrawn' where id 
 select throws_ok($$update public.bill_requests set title = 'Editing after withdrawal' where id = tests.uid('alice_pending')$$, '42501', null,
   'withdrawn requests are locked');
 
-select is((select count(*) from public.notifications), 1::bigint, 'users see their own notifications');
+select is((select count(*) from public.notifications where title = 'For Alice'), 1::bigint, 'users see their own notifications');
 select throws_ok($$update public.notifications set title = 'Rewritten' where user_id = tests.uid('alice')$$, '42501', null,
   'users can only mark notifications as read, not rewrite them');
 

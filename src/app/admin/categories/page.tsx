@@ -16,6 +16,8 @@ import { useAdminStore, type CategorySetting } from "@/store/admin-store";
 import { useRequestsStore } from "@/store/requests-store";
 import { CATEGORY_MAP } from "@/lib/constants";
 import { cn, formatCurrency } from "@/lib/utils";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveCategoriesNotice } from "@/components/admin/live/live-placeholders";
 
 const schema = z.object({
   description: z.string().trim().min(10, "Description must be at least 10 characters").max(160, "Keep it under 160 characters"),
@@ -27,7 +29,13 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminCategoriesPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveCategoriesNotice /> : <DemoAdminCategoriesPage />;
+}
+
+function DemoAdminCategoriesPage() {
   const categories = useAdminStore((s) => s.categories);
   const updateCategory = useAdminStore((s) => s.updateCategory);
   const requests = useRequestsStore((s) => s.requests);

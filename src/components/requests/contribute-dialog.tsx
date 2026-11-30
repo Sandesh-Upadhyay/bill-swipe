@@ -17,8 +17,31 @@ import { Label } from "@/components/ui/primitives";
 import { useAuthStore } from "@/store/auth-store";
 import { useContributionsStore } from "@/store/contributions-store";
 import { useNotificationsStore } from "@/store/notifications-store";
+import { useIsLive } from "./live-mode";
+import { PledgeDialog } from "./pledge-dialog";
 
+/**
+ * Demo accounts: simulated contribution / commitment (fictional data).
+ * Real accounts: "Pledge support" — a commitment, never a payment (see PledgeDialog).
+ */
 export function ContributeDialog({
+  request,
+  open,
+  onOpenChange,
+  onPledged,
+}: {
+  request: BillRequest;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** Real accounts: called after a pledge is recorded, so the page can refresh the donor's pledge state. */
+  onPledged?: () => void;
+}) {
+  const live = useIsLive();
+  if (live) return <PledgeDialog request={request} open={open} onOpenChange={onOpenChange} onPledged={onPledged} />;
+  return <DemoContributeDialog request={request} open={open} onOpenChange={onOpenChange} />;
+}
+
+function DemoContributeDialog({
   request,
   open,
   onOpenChange,
