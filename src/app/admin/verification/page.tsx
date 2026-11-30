@@ -17,11 +17,19 @@ import { DuplicateWarning, RiskFlagsCompact } from "@/components/admin/risk-flag
 import { signalsFor, useReviewSignals } from "@/components/admin/use-review";
 import { riskScore } from "@/lib/admin/risk";
 import { fileTypeLabel, formatFileSize } from "@/lib/admin/mock-bill";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveVerificationQueue } from "@/components/admin/live/live-queue";
 
 type QueueTab = "all" | "pending_review" | "needs_info" | "unverified";
 type QueueSort = "oldest" | "risk" | "due";
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function VerificationQueuePage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveVerificationQueue /> : <DemoVerificationQueuePage />;
+}
+
+function DemoVerificationQueuePage() {
   const requests = useRequestsStore((s) => s.requests);
   const [tab, setTab] = React.useState<QueueTab>("all");
   const [openId, setOpenId] = React.useState<string | null>(null);

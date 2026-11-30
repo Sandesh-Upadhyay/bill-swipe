@@ -27,7 +27,7 @@ import type { BillRequest } from "@/lib/types";
 import { CATEGORY_MAP, COUNTRY_MAP } from "@/lib/constants";
 import { cn, dueLabel, formatCurrency, formatDate, timeAgo } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, Skeleton } from "@/components/ui/basic";
+import { Card } from "@/components/ui/basic";
 import { EmptyState, PageContainer } from "@/components/layout/page-parts";
 import { DemoAvatar } from "@/components/brand/demo-avatar";
 import { CategoryBadge, CountryLabel, FictionalTag, StatusBadge, VerificationBadge } from "./badges";
@@ -43,21 +43,8 @@ import { useContributionsStore } from "@/store/contributions-store";
 import { useBlockedIds, useSavedStore } from "@/store/saved-store";
 import { useSwipeHistory, useSwipeStore } from "@/store/swipe-store";
 import { useSuspendedUserIds } from "@/store/admin-store";
-
-function DetailSkeleton() {
-  return (
-    <PageContainer aria-busy="true">
-      <Skeleton className="mb-6 h-8 w-32" />
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="grid gap-6">
-          <Skeleton className="h-80 rounded-3xl" />
-          <Skeleton className="h-40 rounded-3xl" />
-        </div>
-        <Skeleton className="h-96 rounded-3xl" />
-      </div>
-    </PageContainer>
-  );
-}
+import { useIsLive } from "./live-mode";
+import { DetailSkeleton, LiveRequestDetail } from "./live-request-detail";
 
 function StatusNotice({ request, isOwner }: { request: BillRequest; isOwner: boolean }) {
   const map: Partial<Record<BillRequest["status"], { icon: typeof Info; tone: string; text: string }>> = {
@@ -108,6 +95,13 @@ function StatusNotice({ request, isOwner }: { request: BillRequest; isOwner: boo
 }
 
 export function RequestDetail({ id }: { id: string }) {
+  const hydrated = useHydrated();
+  const live = useIsLive();
+  if (!hydrated) return <DetailSkeleton />;
+  return live ? <LiveRequestDetail id={id} /> : <DemoRequestDetail id={id} />;
+}
+
+function DemoRequestDetail({ id }: { id: string }) {
   const hydrated = useHydrated();
   const router = useRouter();
   const request = useRequestsStore((s) => s.requests.find((r) => r.id === id));

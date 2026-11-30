@@ -4,8 +4,13 @@ export type CategoryId = "medical" | "education" | "rent" | "electricity" | "wat
 
 export type RequestStatus = "pending_review" | "active" | "needs_info" | "completed" | "rejected" | "withdrawn";
 
-/** Verification states. "demo_approved" is a prototype moderation state — never an independent verification. */
-export type VerificationState = "unverified" | "pending" | "demo_approved" | "rejected";
+/**
+ * Verification states.
+ *  - "demo_approved": a moderator approved it inside the demo (fictional data).
+ *  - "reviewed": a BillSwipe moderator reviewed the real request and its documents and approved it.
+ * Neither is an independent identity or financial verification, and the UI never calls it "verified".
+ */
+export type VerificationState = "unverified" | "pending" | "demo_approved" | "reviewed" | "rejected";
 
 export type Role = "requester" | "donor" | "admin";
 
@@ -36,7 +41,18 @@ export interface BillRequest {
   /** Optional itemised breakdown, in the request's currency. Should sum to `amount`. */
   breakdown?: BillLineItem[];
   adminNote?: string;
-  isDemo: true;
+  /** True for fictional demo data; false for real requests loaded from Supabase. */
+  isDemo: boolean;
+  /** Real requests only (Supabase). Pledges are simulated intentions, never payments. */
+  live?: {
+    pledgedTotal: number;
+    pledgersCount: number;
+    interestedCount: number;
+    mySwipe?: SwipeDirection | null;
+    saved?: boolean;
+    avatarUrl?: string | null;
+    publishedAt?: string | null;
+  };
 }
 
 export interface BillLineItem {

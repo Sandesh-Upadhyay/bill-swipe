@@ -24,10 +24,18 @@ import { CATEGORIES, COUNTRIES, STATUS_META } from "@/lib/constants";
 import { formatCurrency, formatNumber, percent, toUsd } from "@/lib/utils";
 import { CHART_COLORS, ChartCard, ChartTooltip, axisProps, useContributionSeries, usdFormatter } from "@/components/admin/charts";
 import { RangeToggle } from "@/components/dashboard/charts";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveAnalytics } from "@/components/admin/live/live-placeholders";
 
 const tooltipCursor = { fill: "var(--muted)", opacity: 0.5 };
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminAnalyticsPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveAnalytics /> : <DemoAdminAnalyticsPage />;
+}
+
+function DemoAdminAnalyticsPage() {
   const requests = useRequestsStore((s) => s.requests);
   const contributions = useContributionsStore((s) => s.contributions);
   const [days, setDays] = React.useState(30);

@@ -15,8 +15,16 @@ import { formatCurrency, formatNumber, timeAgo, toUsd } from "@/lib/utils";
 import { ChartCard, ChartTooltip, axisProps, useContributionSeries, usdFormatter } from "@/components/admin/charts";
 import { RequestDetailDrawer } from "@/components/admin/request-detail-drawer";
 import { ActivityTimeline } from "@/components/dashboard/timeline";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveAdminOverview } from "@/components/admin/live/live-overview";
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminOverviewPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveAdminOverview /> : <DemoAdminOverviewPage />;
+}
+
+function DemoAdminOverviewPage() {
   const requests = useRequestsStore((s) => s.requests);
   const reports = useRequestsStore((s) => s.reports);
   const users = useAdminStore((s) => s.users);

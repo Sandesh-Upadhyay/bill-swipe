@@ -19,6 +19,8 @@ import {
 } from "@/components/dashboard/charts";
 import { CommitmentsList, ContributionHistory } from "@/components/dashboard/donor-sections";
 import { ActivityTimeline, type TimelineEntry } from "@/components/dashboard/timeline";
+import { LiveDonorDashboard } from "@/components/dashboard/live-donor-dashboard";
+import { useIsLive } from "@/components/requests/live-mode";
 import { CATEGORY_MAP } from "@/lib/constants";
 import { formatCurrency, formatDate, toUsd } from "@/lib/utils";
 import type { BillRequest } from "@/lib/types";
@@ -206,10 +208,16 @@ function DonorDashboard() {
   );
 }
 
+/** Real accounts read pledges and activity from the database; demo accounts keep the simulated dashboard. */
+function DonorDashboardSwitch() {
+  const live = useIsLive();
+  return live ? <LiveDonorDashboard /> : <DonorDashboard />;
+}
+
 export default function DonorDashboardPage() {
   return (
     <RequireAuth>
-      <DonorDashboard />
+      <DonorDashboardSwitch />
     </RequireAuth>
   );
 }

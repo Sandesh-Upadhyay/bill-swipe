@@ -16,15 +16,29 @@ export const TEXT_LIMITS = {
   story: { min: 120, max: 2500 },
 } as const;
 
-/** `limitFor` returns the maximum request size (USD equivalent) for a category. */
-export function buildSubmitSchema(limitFor: (category: CategoryId | undefined) => number) {
+/** Largest amount the server accepts for a real request (in the request's own currency). */
+export const LIVE_MAX_AMOUNT = 10_000_000;
+
+/**
+ * `limitFor` returns the maximum request size (USD equivalent) for a category.
+ * `live` (real accounts): the display name comes from the profile, demo limits don't apply,
+ * and the second confirmation is about pledges not being payments.
+ */
+export function buildSubmitSchema(limitFor: (category: CategoryId | undefined) => number, options: { live?: boolean } = {}) {
+  const live = options.live === true;
   return z
     .object({
-      name: z.string().trim().min(2, "Enter a display name (at least 2 characters)").max(40, "Keep it under 40 characters"),
+      name: live
+        ? z.string()
+        : z.string().trim().min(2, "Enter a display name (at least 2 characters)").max(40, "Keep it under 40 characters"),
       country: z.enum(COUNTRY_CODES, { message: "Select your country" }),
       city: z.string().trim().min(2, "Enter your town or city (at least 2 characters)").max(60, "Keep it under 60 characters"),
       category: z.enum(CATEGORY_IDS, { message: "Choose the bill category" }),
-      amount: z.number({ message: "Enter the amount outstanding, for example 120.50" }).positive("Amount must be greater than zero"),
+      amount: z
+        .number({ message: "Enter the amount outstanding, for example 120.50" })
+        .positive("Amount must be greater than zero")
+        .refine((v) => !live || v <= LIVE_MAX_AMOUNT, "That amount is too large")
+        .refine((v) => !live || Math.abs(Math.round(v * 100) - v * 100) < 1e-6, "Use at most 2 decimal places"),
       currency: z.enum(CURRENCY_CODES, { message: "Select a currency" }),
       /** Optional itemised lines. When present they must add up to `amount` (see `breakdownMismatch`). */
       breakdown: z
@@ -51,10 +65,12 @@ export function buildSubmitSchema(limitFor: (category: CategoryId | undefined) =
         .max(TEXT_LIMITS.summary.max, "Keep the summary under 220 characters"),
       story: z.string().trim().min(TEXT_LIMITS.story.min, "Share at least 120 characters so donors understand your situation").max(TEXT_LIMITS.story.max, "Keep your story under 2,500 characters"),
       truthful: z.boolean().refine((v) => v, "Please confirm the information is accurate"),
-      understand: z.boolean().refine((v) => v, "Please confirm you understand this is a prototype"),
+      understand: z
+        .boolean()
+        .refine((v) => v, live ? "Please confirm you understand that pledges are not payments" : "Please confirm you understand this is a prototype"),
     })
     .superRefine((v, ctx) => {
-      const overLimit = amountLimitError(v.amount, v.currency, limitFor(v.category));
+      const overLimit = live ? null : amountLimitError(v.amount, v.currency, limitFor(v.category));
       if (overLimit) ctx.addIssue({ code: "custom", path: ["amount"], message: overLimit });
       const mismatch = breakdownMismatch(v.amount, v.currency, v.breakdown);
       if (mismatch) ctx.addIssue({ code: "custom", path: ["breakdown"], message: mismatch });
@@ -123,4 +139,10 @@ export const FIELD_LABELS: Record<keyof SubmitValues, string> = {
   story: "Your story",
   truthful: "Accuracy confirmation",
   understand: "Prototype confirmation",
+};
+
+/** Labels for real accounts (the second confirmation is about payments, not the prototype). */
+export const LIVE_FIELD_LABELS: Record<keyof SubmitValues, string> = {
+  ...FIELD_LABELS,
+  understand: "Pledges confirmation",
 };

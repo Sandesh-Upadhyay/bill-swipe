@@ -36,6 +36,8 @@ import { BillDocumentPreview } from "./document-preview";
 import { ModeratorNotes } from "./moderator-notes";
 import { RequestAuditTrail } from "./audit-trail";
 import { signalsFor, useReviewSignals } from "./use-review";
+import { LiveRequestDetailDrawer } from "./live/live-request-drawer";
+import { useIsLiveAdmin } from "./live/use-live";
 
 type DrawerTab = "review" | "details" | "notes";
 
@@ -51,10 +53,28 @@ function Section({ title, icon: Icon, children }: { title: string; icon: typeof 
 }
 
 /**
- * Admin detail drawer. Always reads the live request from the store so actions reflect immediately.
+ * Admin detail drawer. Real admin accounts (live mode) get the database-backed review drawer; demo sessions keep the
+ * browser-only demo drawer. `onChanged` runs after a live moderation action so the caller can reload its list.
+ */
+export function RequestDetailDrawer({
+  requestId,
+  onOpenChange,
+  onChanged,
+}: {
+  requestId: string | null;
+  onOpenChange: (open: boolean) => void;
+  onChanged?: () => void;
+}) {
+  const live = useIsLiveAdmin();
+  if (live) return <LiveRequestDetailDrawer requestId={requestId} onOpenChange={onOpenChange} onChanged={onChanged} />;
+  return <DemoRequestDetailDrawer requestId={requestId} onOpenChange={onOpenChange} />;
+}
+
+/**
+ * Demo detail drawer. Always reads the request from the demo store so actions reflect immediately.
  * Duplicate links switch the drawer to the matching request (with a "back" step), without the caller's involvement.
  */
-export function RequestDetailDrawer({ requestId, onOpenChange }: { requestId: string | null; onOpenChange: (open: boolean) => void }) {
+function DemoRequestDetailDrawer({ requestId, onOpenChange }: { requestId: string | null; onOpenChange: (open: boolean) => void }) {
   const pathname = usePathname();
   const [history, setHistory] = React.useState<string[]>([]);
   const [tab, setTab] = React.useState<DrawerTab>("review");

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "db:test:local": "node scripts/db-test/run.mjs",
+    "db:test:local": "node --wasm-lazy-compilation --liftoff-only --single-threaded --max-old-space-size=512 scripts/db-test/run.mjs",
     "db:test": "supabase test db",
     "test:unit": "node --test \"tests/unit/**/*.test.ts\"",
     "lint": "eslint ."

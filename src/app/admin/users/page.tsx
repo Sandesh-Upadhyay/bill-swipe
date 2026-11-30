@@ -18,6 +18,8 @@ import { useAuthStore } from "@/store/auth-store";
 import { COUNTRY_MAP } from "@/lib/constants";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { FilterSelect, ResultCount, SearchInput, SortableHead, TableEmpty, Toolbar, sortBy, useSort } from "@/components/admin/table-tools";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveUsersPage } from "@/components/admin/live/live-users";
 
 type SortKey = "name" | "role" | "country" | "memberSince";
 
@@ -39,7 +41,13 @@ function UserStatusBadge({ status }: { status: DemoUser["status"] }) {
   );
 }
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminUsersPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveUsersPage /> : <DemoAdminUsersPage />;
+}
+
+function DemoAdminUsersPage() {
   const users = useAdminStore((s) => s.users);
   const [q, setQ] = React.useState("");
   const [role, setRole] = React.useState<"all" | Role>("all");

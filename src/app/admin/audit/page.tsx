@@ -13,6 +13,8 @@ import { useAdminStore, type ModerationKind } from "@/store/admin-store";
 import { useRequestsStore } from "@/store/requests-store";
 import { formatAuditTime } from "@/lib/admin/audit";
 import { cn } from "@/lib/utils";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveAuditPage } from "@/components/admin/live/live-audit";
 
 type KindFilter = "all" | ModerationKind;
 
@@ -23,7 +25,13 @@ const KIND_OPTIONS: { value: KindFilter; label: string }[] = [
 
 const PAGE_SIZE = 50;
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminAuditPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveAuditPage /> : <DemoAdminAuditPage />;
+}
+
+function DemoAdminAuditPage() {
   const log = useAdminStore((s) => s.moderationLog);
   const users = useAdminStore((s) => s.users);
   const requests = useRequestsStore((s) => s.requests);

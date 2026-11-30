@@ -42,6 +42,7 @@ export function FundingProgress({
   className,
   onDark,
   size = "default",
+  pledged,
 }: {
   raised: number;
   goal: number;
@@ -49,6 +50,8 @@ export function FundingProgress({
   className?: string;
   onDark?: boolean;
   size?: "default" | "lg";
+  /** Real requests: `raised` is the pledged total (commitments, no money moved). */
+  pledged?: boolean;
 }) {
   const pct = percent(raised, goal);
   return (
@@ -57,14 +60,15 @@ export function FundingProgress({
         <span className={cn("font-semibold", size === "lg" && "text-lg")}>
           <Money amount={raised} currency={currency} showUsdHint={false} />
           <span className={cn("ml-1 font-normal", onDark ? "text-white/70" : "text-muted-foreground")}>
-            of <Money amount={goal} currency={currency} showUsdHint={false} />
+            {pledged ? "pledged of " : "of "}
+            <Money amount={goal} currency={currency} showUsdHint={false} />
           </span>
         </span>
         <span className={cn("text-xs font-medium tabular-nums", onDark ? "text-white/80" : "text-muted-foreground")}>{pct}%</span>
       </div>
       <Progress
         value={pct}
-        aria-label={`${pct}% of the goal raised (simulated)`}
+        aria-label={pledged ? `${pct}% of the bill pledged. Pledges are commitments; no money has moved.` : `${pct}% of the goal raised (simulated)`}
         className={cn(onDark && "bg-white/20", size === "lg" && "h-3")}
         indicatorClassName={cn(onDark && "bg-mint", "bg-gradient-to-r from-primary to-mint")}
       />

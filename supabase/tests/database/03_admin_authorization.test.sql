@@ -1,7 +1,7 @@
 -- Admin authorization, verification workflow, audit trail and simulated contributions.
 begin;
 \ir _helpers.psql
-select plan(32);
+select plan(27);
 
 -- Setup ---------------------------------------------------------------------------------
 select tests.remember('admin', tests.create_user('admin@test.local', 'Admin'));
@@ -69,27 +69,16 @@ select throws_ok(format($$insert into public.bill_requests (requester_id, title,
   values (%L, 'Submitted while suspended', repeat('x', 40), repeat('y', 130), 'rent', 100, 'USD', 'US', 'Testville', current_date + 9)$$, tests.uid('rita')),
   '42501', null, 'suspended users cannot submit requests');
 
--- Simulated contributions go through the RPC only --------------------------------------------
+-- Phase 3: the Phase 1 simulated-contribution RPCs are closed to clients (pledges replace them) ----
 select tests.clear_authentication();
 select tests.authenticate_as(tests.uid('dan'));
-select lives_ok($$select public.record_simulated_contribution(tests.uid('ruth_live'), 40, 'simulated', 'Good luck')$$,
-  'donors can record a simulated contribution');
-select throws_ok($$select public.record_simulated_contribution(tests.uid('ruth_live'), 70, 'simulated', null)$$, '22023', null,
-  'a simulated contribution cannot exceed the remaining balance');
-select throws_ok($$select public.record_simulated_contribution(tests.uid('ruth_live'), 10.001, 'simulated', null)$$, '22023', null,
-  'amounts with more than two decimals are rejected (no float rounding)');
+select throws_ok($$select public.record_simulated_contribution(tests.uid('ruth_live'), 40, 'simulated', 'Good luck')$$, '42501', null,
+  'clients can no longer record simulated contributions that inflate amount_raised');
 select throws_ok(format($$insert into public.contributions (request_id, donor_id, amount, currency, kind, status) values (%L, %L, 5, 'USD', 'simulated', 'recorded')$$,
   tests.uid('ruth_live'), tests.uid('dan')), '42501', null, 'contributions cannot be inserted directly');
-select lives_ok($$select public.set_commitment_status(public.record_simulated_contribution(tests.uid('ruth_live'), 10, 'commitment', null), 'fulfilled')$$,
-  'donors can make and fulfil a commitment');
 select tests.clear_authentication();
-select is((select amount_raised from public.bill_requests where id = tests.uid('ruth_live')), 50.00::numeric(14, 2),
-  'progress updates exactly, in the request''s own currency');
-select is((select count(*) from public.notifications where user_id = tests.uid('ruth')), 1::bigint,
-  'the requester is notified of a simulated contribution (not of the commitment)');
-select tests.authenticate_as(tests.uid('ruth'));
-select throws_ok($$select public.record_simulated_contribution(tests.uid('ruth_live'), 5, 'simulated', null)$$, '42501', null,
-  'requesters cannot contribute to their own request');
+select is((select amount_raised from public.bill_requests where id = tests.uid('ruth_live')), 0.00::numeric(14, 2),
+  'nothing a client does can change amount_raised');
 
 -- Three open reports flag a request automatically --------------------------------------------
 select tests.clear_authentication();

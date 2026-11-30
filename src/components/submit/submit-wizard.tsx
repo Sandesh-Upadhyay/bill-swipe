@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { useFieldArray, useForm, type FieldError, type FieldErrors, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -35,8 +36,18 @@ import { PageContainer } from "@/components/layout/page-parts";
 import { CategoryBadge, FictionalTag } from "@/components/requests/badges";
 import { DemoAvatar } from "@/components/brand/demo-avatar";
 import { DocumentStep, docKindLabel, formatBytes, type DocumentMeta, type SelectedDocument } from "./document-step";
+import { LiveDocumentStep } from "./live-document-step";
+import { uploadBillDocument } from "./live-upload";
+import {
+  createDraftRequestAction,
+  discardDraftAction,
+  similarRequestsAction,
+  submitRequestAction,
+  type SimilarRequest,
+} from "@/lib/live/actions/requests";
 import {
   FIELD_LABELS,
+  LIVE_FIELD_LABELS,
   MAX_BREAKDOWN_ITEMS,
   STEP_FIELDS,
   STEPS,
@@ -68,6 +79,14 @@ interface Issue {
 const AUTOSAVE_MS = 800;
 const STORY_EXCERPT = 280;
 const DOC_REQUIRED_MESSAGE = "Select a bill document (sample or redacted) to continue. Moderators require one in the current demo settings.";
+const LIVE_DOC_REQUIRED_MESSAGE = "Add at least one bill document so a moderator can check the bill.";
+
+const STATUS_WORDS: Record<string, string> = {
+  draft: "Not submitted",
+  pending_review: "Pending review",
+  needs_info: "More info requested",
+  active: "Live",
+};
 
 /* ---------------- Helpers ---------------- */
 
@@ -80,7 +99,7 @@ function focusById(id: string | undefined, reduced: boolean | null) {
 }
 
 /** Lists the errors belonging to one step, in on-screen order. */
-function issuesFor(step: number, errors: FieldErrors<SubmitValues>): Issue[] {
+function issuesFor(step: number, errors: FieldErrors<SubmitValues>, labels: Record<keyof SubmitValues, string> = FIELD_LABELS): Issue[] {
   const out: Issue[] = [];
   for (const field of STEP_FIELDS[step]) {
     if (field === "breakdown") {
@@ -92,11 +111,11 @@ function issuesFor(step: number, errors: FieldErrors<SubmitValues>): Issue[] {
         if (le?.amount?.message) out.push({ id: `bd-amount-${i}`, label: `Item ${i + 1} amount`, message: le.amount.message });
       }
       const root = be.message ?? be.root?.message;
-      if (root) out.push({ id: "bd-amount-0", label: FIELD_LABELS.breakdown, message: root });
+      if (root) out.push({ id: "bd-amount-0", label: labels.breakdown, message: root });
       continue;
     }
     const message = (errors[field] as FieldError | undefined)?.message;
-    if (message) out.push({ id: field, label: FIELD_LABELS[field], message });
+    if (message) out.push({ id: field, label: labels[field], message });
   }
   return out;
 }
@@ -274,16 +293,34 @@ function ProgressPanel({ step }: { step: number }) {
 
 /* ---------------- Steps ---------------- */
 
-function PersonalStep({ form, email, currencyTouched }: { form: Form; email: string; currencyTouched: boolean }) {
+function PersonalStep({ form, email, currencyTouched, live }: { form: Form; email: string; currencyTouched: boolean; live?: boolean }) {
   const { register, formState, setValue, getValues, watch } = form;
   const e = formState.errors;
   const [country, currency] = watch(["country", "currency"]);
   const countryCurrency = COUNTRY_MAP[country]?.currency;
   return (
     <div className="grid gap-5">
-      <Field id="name" label="Display name" hint="Shown publicly. We recommend first name and last initial, e.g. “Sam O.”" error={e.name?.message}>
-        <Input id="name" autoComplete="nickname" aria-invalid={!!e.name} {...register("name")} />
-      </Field>
+      {live ? (
+        <Field
+          id="name"
+          label="Display name"
+          hint={
+            <>
+              Shown publicly with your request. It comes from your profile —{" "}
+              <Link href="/profile" className="text-primary underline-offset-2 hover:underline">
+                change it in Profile
+              </Link>
+              .
+            </>
+          }
+        >
+          <Input id="name" value={form.getValues("name")} readOnly disabled />
+        </Field>
+      ) : (
+        <Field id="name" label="Display name" hint="Shown publicly. We recommend first name and last initial, e.g. “Sam O.”" error={e.name?.message}>
+          <Input id="name" autoComplete="nickname" aria-invalid={!!e.name} {...register("name")} />
+        </Field>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field
           id="country"
@@ -320,7 +357,7 @@ function PersonalStep({ form, email, currencyTouched }: { form: Form; email: str
           <Input id="city" autoComplete="address-level2" aria-invalid={!!e.city} {...register("city")} />
         </Field>
       </div>
-      <Field id="email" label="Contact email" hint="From your demo account. Never shown publicly.">
+      <Field id="email" label="Contact email" hint={live ? "From your account. Never shown publicly." : "From your demo account. Never shown publicly."}>
         <Input id="email" value={email} readOnly disabled />
       </Field>
     </div>
@@ -373,11 +410,13 @@ function AmountStep({
   maxUsd,
   currencyTouched,
   onCurrencyTouched,
+  live,
 }: {
   form: Form;
   maxUsd: number;
   currencyTouched: boolean;
   onCurrencyTouched: (v: boolean) => void;
+  live?: boolean;
 }) {
   const { register, formState, watch, setValue, getValues } = form;
   const e = formState.errors;
@@ -428,15 +467,19 @@ function AmountStep({
         <div className="rounded-2xl bg-muted/60 p-4 text-sm">
           <p className="break-words">
             Requesting <strong>{formatCurrency(amount, currency, { decimals: true })}</strong>
-            {currency !== "USD" && (
+            {currency !== "USD" && !live && (
               <span className="text-muted-foreground"> · ≈ {formatCurrency(toUsd(amount, currency), "USD")} at fixed demo rates, not live exchange rates</span>
             )}
           </p>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        Demo limit for this category: about {formatCurrency(maxUsd, "USD")} per request (USD equivalent at fixed demo rates, not live exchange rates). Donors always see your local currency.
-      </p>
+      {live ? (
+        <p className="text-xs text-muted-foreground">Donors always see the amount in your bill&apos;s currency.</p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Demo limit for this category: about {formatCurrency(maxUsd, "USD")} per request (USD equivalent at fixed demo rates, not live exchange rates). Donors always see your local currency.
+        </p>
+      )}
       <BreakdownEditor form={form} />
     </div>
   );
@@ -630,6 +673,45 @@ function ReviewRow({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+/** Result of the soft look-alike check (real accounts). `items` is undefined until it has run. */
+interface SimilarState {
+  key: string;
+  items?: SimilarRequest[];
+}
+
+/** Non-blocking warning: the user's own open requests that look like this one. */
+function SimilarWarning({ items }: { items: SimilarRequest[] }) {
+  return (
+    <section
+      role="note"
+      aria-labelledby="similar-title"
+      className="grid gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-100"
+    >
+      <h3 id="similar-title" className="flex items-center gap-2 font-semibold">
+        <TriangleAlert className="size-4 shrink-0" /> This looks similar to {items.length === 1 ? "a request" : "requests"} you already have open
+      </h3>
+      <ul className="grid gap-1 text-[13px]">
+        {items.map((s) => (
+          <li key={s.id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+            <span className="min-w-0 break-words font-medium">{s.title}</span>
+            <span className="shrink-0 text-xs opacity-80">
+              {isCurrency(s.currency) ? formatCurrency(s.amount, s.currency, { decimals: true }) : `${s.amount} ${s.currency}`} ·{" "}
+              {STATUS_WORDS[s.status] ?? s.status} · {formatDate(s.createdAt, { day: "numeric", month: "short" })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-[13px] leading-relaxed">
+        If this is the same bill, update the existing request from your{" "}
+        <Link href="/dashboard/requester" className="font-medium underline underline-offset-2">
+          dashboard
+        </Link>{" "}
+        instead. Duplicate requests are usually not approved. You can still submit if this is a different bill.
+      </p>
+    </section>
+  );
+}
+
 function ReviewStep({
   form,
   doc,
@@ -637,6 +719,9 @@ function ReviewStep({
   email,
   requireDocument,
   goTo,
+  live,
+  liveDocs = [],
+  similar,
 }: {
   form: Form;
   doc: SelectedDocument | null;
@@ -644,6 +729,10 @@ function ReviewStep({
   email: string;
   requireDocument: boolean;
   goTo: (s: number) => void;
+  /** Real accounts: several documents, uploaded on submit, and a look-alike check. */
+  live?: boolean;
+  liveDocs?: SelectedDocument[];
+  similar?: SimilarState;
 }) {
   const [storyOpen, setStoryOpen] = React.useState(false);
   const v = form.getValues();
@@ -659,6 +748,8 @@ function ReviewStep({
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">Check everything below. Use Edit to jump back to a step — your answers are kept.</p>
+
+      {live && similar?.items && similar.items.length > 0 && <SimilarWarning items={similar.items} />}
 
       <ReviewSection id="you" title="You" step={0} goTo={goTo}>
         <dl className="grid gap-3">
@@ -682,7 +773,7 @@ function ReviewStep({
           </ReviewRow>
           <ReviewRow label="Amount outstanding">
             {hasAmount ? formatCurrency(v.amount, v.currency, { decimals: true }) : "—"}
-            {hasAmount && v.currency !== "USD" && (
+            {hasAmount && v.currency !== "USD" && !live && (
               <span className="block text-xs font-normal text-muted-foreground">
                 ≈ {formatCurrency(toUsd(v.amount, v.currency), "USD")} at fixed demo rates, not live exchange rates
               </span>
@@ -753,8 +844,35 @@ function ReviewStep({
         </div>
       </ReviewSection>
 
-      <ReviewSection id="document" title="Document" step={5} goTo={goTo}>
-        {doc ? (
+      <ReviewSection id="document" title={live ? "Documents" : "Document"} step={5} goTo={goTo}>
+        {live ? (
+          liveDocs.length ? (
+            <div className="grid gap-3">
+              <ul className="grid gap-1.5 text-sm">
+                {liveDocs.map((d) => (
+                  <li key={d.url} className="flex min-w-0 items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium" title={d.file.name}>
+                      {d.file.name}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {docKindLabel(d.file.type)} · {formatBytes(d.file.size)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Uploaded privately when you submit. Only you and BillSwipe moderators can open them; donors never see them.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-destructive">
+              {rememberedDoc
+                ? `Not selected. Your draft remembered “${rememberedDoc.name}”, but files aren't kept in drafts — select it again.`
+                : "None selected."}{" "}
+              At least one bill document is required.
+            </p>
+          )
+        ) : doc ? (
           <dl className="grid gap-3">
             <ReviewRow label="File">{doc.file.name}</ReviewRow>
             <ReviewRow label="Type and size">
@@ -794,7 +912,11 @@ function ReviewStep({
             aria-invalid={!!e.understand}
             aria-describedby={e.understand ? "understand-error" : undefined}
           />
-          <span>I understand BillSwipe is a prototype: my request is demo data, and no real money will be raised or paid out.</span>
+          <span>
+            {live
+              ? "I understand BillSwipe doesn't process payments. Donors can pledge support, but a pledge is not a payment and no money moves through BillSwipe."
+              : "I understand BillSwipe is a prototype: my request is demo data, and no real money will be raised or paid out."}
+          </span>
         </label>
         <FieldErrorText message={e.understand?.message} id="understand-error" />
       </div>
@@ -804,20 +926,29 @@ function ReviewStep({
 
 /* ---------------- Wizard ---------------- */
 
+const NO_CATEGORY_SETTINGS: CategorySetting[] = [];
+
 export function SubmitWizard() {
   const session = useAuthStore((s) => s.session);
   const setRole = useAuthStore((s) => s.setRole);
   const switchRole = useRoleSwitch();
+  const router = useRouter();
+  /** Real account: submit to Supabase; demo settings and stores don't apply. */
+  const live = session?.source === "supabase";
   const upsertUser = useAdminStore((s) => s.upsertUser);
   const settings = useAdminStore((s) => s.settings);
-  const categorySettings = useAdminStore((s) => s.categories);
+  const demoCategorySettings = useAdminStore((s) => s.categories);
+  const categorySettings = live ? NO_CATEGORY_SETTINGS : demoCategorySettings;
+  const requireDocument = live ? true : settings.requireDocument;
+  const labels = live ? LIVE_FIELD_LABELS : FIELD_LABELS;
   /** Effective per-request limit: the lower of the platform limit and the category's own limit. */
   const limitFor = React.useCallback(
     (category: CategoryId | undefined) => {
+      if (live) return Number.POSITIVE_INFINITY; // the server enforces real limits
       const cat = categorySettings.find((c) => c.id === category);
       return cat ? Math.min(settings.maxRequestUsd, cat.maxAmountUsd) : settings.maxRequestUsd;
     },
-    [categorySettings, settings.maxRequestUsd],
+    [categorySettings, settings.maxRequestUsd, live],
   );
   const createRequest = useRequestsStore((s) => s.createRequest);
   const push = useNotificationsStore((s) => s.push);
@@ -845,12 +976,19 @@ export function SubmitWizard() {
   /** Step whose error summary is showing (set when Continue / Submit fails). */
   const [summaryStep, setSummaryStep] = React.useState<number | null>(null);
   const [focusTarget, setFocusTarget] = React.useState<{ id: string; n: number } | null>(null);
+  /** Real accounts: the selected files (up to 5), uploaded only on submit. */
+  const [liveDocs, setLiveDocs] = React.useState<SelectedDocument[]>([]);
+  /** Real accounts: what the submission is doing right now (shown next to the button). */
+  const [submitPhase, setSubmitPhase] = React.useState<string | null>(null);
+  /** Real accounts: the soft look-alike check shown on the review step. */
+  const [similar, setSimilar] = React.useState<SimilarState | null>(null);
 
   const defaultValues = React.useMemo<SubmitValues>(() => {
     const [first, last] = (session?.name ?? "").split(" ");
     const country = session?.country ?? "US";
     return {
-      name: session ? `${first} ${last?.[0] ?? ""}${last ? "." : ""}`.trim() : "",
+      // Real accounts: requests carry the profile's display name, so use it as is.
+      name: session ? (session.source === "supabase" ? session.name : `${first} ${last?.[0] ?? ""}${last ? "." : ""}`.trim()) : "",
       country,
       city: "",
       category: undefined as unknown as CategoryId,
@@ -866,7 +1004,7 @@ export function SubmitWizard() {
     };
   }, [session]);
 
-  const schema = React.useMemo(() => buildSubmitSchema(limitFor), [limitFor]);
+  const schema = React.useMemo(() => buildSubmitSchema(limitFor, { live }), [limitFor, live]);
   const form = useForm<SubmitValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -877,10 +1015,17 @@ export function SubmitWizard() {
   /* ----- Draft auto-save ----- */
   const dirtyRef = React.useRef(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout>>(undefined);
-  const latestRef = React.useRef({ step, doc, currencyTouched, rememberedDoc, paused: true });
+  const latestRef = React.useRef({ step, doc: doc ?? liveDocs[0] ?? null, currencyTouched, rememberedDoc, paused: true });
   React.useEffect(() => {
-    latestRef.current = { step, doc, currencyTouched, rememberedDoc, paused: !!resumeDraft || !!submitted };
+    latestRef.current = { step, doc: doc ?? liveDocs[0] ?? null, currencyTouched, rememberedDoc, paused: !!resumeDraft || !!submitted };
   });
+
+  // Real accounts: revoke the local preview links when the page is left.
+  const liveDocsRef = React.useRef<SelectedDocument[]>([]);
+  React.useEffect(() => {
+    liveDocsRef.current = liveDocs;
+  });
+  React.useEffect(() => () => liveDocsRef.current.forEach((d) => URL.revokeObjectURL(d.url)), []);
 
   const saveNow = React.useCallback(() => {
     if (!userId) return;
@@ -911,7 +1056,7 @@ export function SubmitWizard() {
 
   React.useEffect(() => {
     scheduleSave();
-  }, [step, doc, currencyTouched, scheduleSave]);
+  }, [step, doc, liveDocs, currencyTouched, scheduleSave]);
 
   // Flush a pending save when leaving the page.
   React.useEffect(
@@ -946,8 +1091,9 @@ export function SubmitWizard() {
           </span>
           <h1 className="text-xl font-semibold">Switch to a requester account?</h1>
           <p className="text-sm text-muted-foreground">
-            You&apos;re using a donor demo account. To submit a bill, switch this demo account to the Requester role. You can switch back any time
-            from your profile.
+            {live
+              ? "You're signed in as a donor. To submit a bill, switch your account to the Requester role. You can switch back any time from your profile."
+              : "You're using a donor demo account. To submit a bill, switch this demo account to the Requester role. You can switch back any time from your profile."}
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild variant="outline">
@@ -983,12 +1129,29 @@ export function SubmitWizard() {
     );
   }
 
+  /** Real accounts: soft check for the user's own open look-alikes. Never blocks submitting. */
+  const checkSimilar = async () => {
+    const { title, amount, currency } = form.getValues();
+    const key = `${(title ?? "").trim().toLowerCase()}|${amount}|${currency}`;
+    if (similar?.key === key && similar.items) return;
+    try {
+      const res = await similarRequestsAction({ title: title ?? "", amount: Number.isFinite(amount) ? amount : 0, currency });
+      setSimilar({ key, items: res.ok ? res.items : [] });
+    } catch {
+      setSimilar({ key, items: [] });
+    }
+  };
+
   const goTo = (target: number, focusId?: string) => {
     setDirection(target > step ? 1 : -1);
     setStep(target);
     setFocusTarget({ id: focusId ?? "step-heading", n: Date.now() });
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+    if (live && target === STEPS.length - 1) void checkSimilar();
   };
+
+  const hasDocument = live ? liveDocs.length > 0 : !!doc;
+  const docRequiredMessage = live ? LIVE_DOC_REQUIRED_MESSAGE : DOC_REQUIRED_MESSAGE;
 
   const docIssue = (message: string): Issue => ({ id: docAck ? "bill-doc-choose" : "doc-ack", label: "Bill document", message });
 
@@ -1002,7 +1165,7 @@ export function SubmitWizard() {
   const next = async () => {
     const fields = STEP_FIELDS[step];
     const ok = fields.length ? await form.trigger(fields) : true;
-    if (!ok) return failStep(step, issuesFor(step, form.formState.errors));
+    if (!ok) return failStep(step, issuesFor(step, form.formState.errors, labels));
     if (step === 2) {
       // Cross-field checks: the schema's object-level refinements only run once every step is filled in.
       const { amount, currency, category, breakdown } = form.getValues();
@@ -1018,9 +1181,9 @@ export function SubmitWizard() {
       }
     }
     if (step === 5) {
-      if (settings.requireDocument && !doc) {
-        setDocError(DOC_REQUIRED_MESSAGE);
-        return failStep(5, [docIssue(DOC_REQUIRED_MESSAGE)]);
+      if (requireDocument && !hasDocument) {
+        setDocError(docRequiredMessage);
+        return failStep(5, [docIssue(docRequiredMessage)]);
       }
       setDocError(undefined);
     }
@@ -1030,14 +1193,16 @@ export function SubmitWizard() {
 
   const onInvalid = (errors: FieldErrors<SubmitValues>) => {
     const s = STEP_FIELDS.findIndex((fields) => fields.some((f) => errors[f]));
-    if (s >= 0) failStep(s, issuesFor(s, errors));
+    if (s >= 0) failStep(s, issuesFor(s, errors, labels));
   };
 
   const resume = () => {
     if (!resumeDraft) return;
     const target = clampStep(resumeDraft.step);
     const remembered = docMetaFrom(resumeDraft.document);
-    form.reset(valuesFromDraft(resumeDraft, defaultValues));
+    const restored = valuesFromDraft(resumeDraft, defaultValues);
+    // Real accounts: the display name always comes from the profile.
+    form.reset(live ? { ...restored, name: defaultValues.name } : restored);
     setCurrencyTouched(resumeDraft.currencyTouched === true);
     setRememberedDoc(remembered);
     setLastSavedAt(resumeDraft.savedAt);
@@ -1046,7 +1211,11 @@ export function SubmitWizard() {
     dirtyRef.current = true;
     goTo(target);
     toast.success("Draft restored", {
-      description: remembered ? `Select “${remembered.name}” again on the Document step — files are never stored.` : undefined,
+      description: remembered
+        ? live
+          ? `Select “${remembered.name}” again on the Document step — files aren't kept in drafts.`
+          : `Select “${remembered.name}” again on the Document step — files are never stored.`
+        : undefined,
     });
   };
 
@@ -1058,6 +1227,9 @@ export function SubmitWizard() {
     form.reset(defaultValues);
     setResumeDraft(null);
     setDoc(null);
+    liveDocs.forEach((d) => URL.revokeObjectURL(d.url));
+    setLiveDocs([]);
+    setSimilar(null);
     setDocAck(false);
     setDocError(undefined);
     setRememberedDoc(undefined);
@@ -1074,11 +1246,97 @@ export function SubmitWizard() {
     dirtyRef.current = true;
     saveNow();
     toast.success("Draft saved on this device", {
-      description: "Your document isn't saved — files are never stored, so you'll select it again when you come back.",
+      description: live
+        ? "Your files aren't kept in the draft — they're uploaded only when you submit, so you'll select them again when you come back."
+        : "Your document isn't saved — files are never stored, so you'll select it again when you come back.",
     });
   };
 
+  /** Real accounts: draft → upload each file → attach → submit. Any failure removes the draft again. */
+  const onSubmitLive = async (values: SubmitValues) => {
+    if (liveDocs.length === 0) {
+      setDocError(LIVE_DOC_REQUIRED_MESSAGE);
+      failStep(5, [docIssue(LIVE_DOC_REQUIRED_MESSAGE)]);
+      return;
+    }
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    setSubmitPhase("Saving your request…");
+    let created: Awaited<ReturnType<typeof createDraftRequestAction>>;
+    try {
+      created = await createDraftRequestAction({
+        title: values.title.trim(),
+        summary: values.summary.trim(),
+        story: values.story.trim(),
+        category: values.category,
+        amount: round2(values.amount),
+        currency: values.currency,
+        country: values.country,
+        city: values.city.trim(),
+        dueDate: values.dueDate,
+        breakdown: values.breakdown.map((b) => ({ label: b.label.trim(), amount: round2(b.amount) })),
+      });
+    } catch {
+      created = { ok: false, error: "We couldn't reach BillSwipe. Check your connection and try again." };
+    }
+    if (!created.ok) {
+      setSubmitPhase(null);
+      const field = created.field;
+      const s = field ? STEP_FIELDS.findIndex((fields) => (fields as string[]).includes(field)) : -1;
+      if (field && s >= 0) {
+        const key = field as keyof SubmitValues;
+        form.setError(key, { type: "server", message: created.error });
+        failStep(s, [{ id: field === "breakdown" ? "bd-amount-0" : field, label: labels[key], message: created.error }]);
+      } else {
+        toast.error(created.error);
+      }
+      return;
+    }
+
+    const requestId = created.id;
+    let failure: string | null = null;
+    try {
+      for (let i = 0; i < liveDocs.length; i++) {
+        setSubmitPhase(liveDocs.length > 1 ? `Uploading document ${i + 1} of ${liveDocs.length}…` : "Uploading your document…");
+        const up = await uploadBillDocument(session.userId, requestId, liveDocs[i].file);
+        if (!up.ok) {
+          failure = up.error;
+          break;
+        }
+      }
+      if (!failure) {
+        setSubmitPhase("Sending to moderators…");
+        const sub = await submitRequestAction(requestId);
+        if (!sub.ok) failure = sub.error;
+      }
+    } catch {
+      failure = "Something went wrong while submitting. Check your connection and try again.";
+    }
+
+    if (failure) {
+      setSubmitPhase("Cleaning up…");
+      try {
+        await discardDraftAction(requestId);
+      } catch {
+        // The unsubmitted draft stays private and can be discarded from the dashboard.
+      }
+      setSubmitPhase(null);
+      toast.error(failure, { description: "Nothing was submitted. Your answers are still here, so you can try again." });
+      return;
+    }
+
+    // Submitted: the local draft is no longer needed.
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    dirtyRef.current = false;
+    clearDraft(session.userId);
+    setLastSavedAt(null);
+    setRememberedDoc(undefined);
+    toast.success("Submitted for review", { description: "A BillSwipe moderator will review your request before donors can see it." });
+    router.push("/dashboard/requester");
+  };
+
   const onSubmit = async (values: SubmitValues) => {
+    if (live) return onSubmitLive(values);
     if (settings.requireDocument && !doc) {
       setDocError(DOC_REQUIRED_MESSAGE);
       failStep(5, [docIssue(DOC_REQUIRED_MESSAGE)]);
@@ -1177,7 +1435,8 @@ export function SubmitWizard() {
   }
 
   const isReview = step === STEPS.length - 1;
-  const currentIssues = step === 5 ? (docError ? [docIssue(docError)] : []) : issuesFor(step, form.formState.errors);
+  const currentIssues = step === 5 ? (docError ? [docIssue(docError)] : []) : issuesFor(step, form.formState.errors, labels);
+  const busy = form.formState.isSubmitting || !!submitPhase;
   const draftStep = resumeDraft ? clampStep(resumeDraft.step) : 0;
   const draftTitle = resumeDraft ? str(resumeDraft.values.title).trim() : "";
 
@@ -1187,7 +1446,8 @@ export function SubmitWizard() {
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Submit a bill</p>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Share a genuine outstanding bill</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Seven short steps. Your request goes to a moderation queue before it appears to donors. <FictionalTag className="ml-1 align-middle" />
+          Seven short steps. Your request goes to a moderation queue before it appears to donors.
+          {!live && <FictionalTag className="ml-1 align-middle" />}
         </p>
       </div>
 
@@ -1206,7 +1466,10 @@ export function SubmitWizard() {
               </h2>
               <p className="break-words text-sm text-muted-foreground">
                 You&apos;d reached step {draftStep + 1} of {STEPS.length} ({STEPS[draftStep].title})
-                {draftTitle && <> for &ldquo;{draftTitle}&rdquo;</>}. Bill documents are never saved, so you&apos;ll need to select yours again.
+                {draftTitle && <> for &ldquo;{draftTitle}&rdquo;</>}.{" "}
+                {live
+                  ? "Files aren't kept in drafts, so you'll need to select yours again."
+                  : <>Bill documents are never saved, so you&apos;ll need to select yours again.</>}
               </p>
             </div>
           </div>
@@ -1270,7 +1533,7 @@ export function SubmitWizard() {
             <DemoAvatar seed={session.image} className="size-9" label={session.name} />
             <div className="min-w-0 text-xs">
               <p className="truncate font-medium">{session.name}</p>
-              <p className="text-muted-foreground">Requester · demo</p>
+              <p className="text-muted-foreground">{live ? "Requester" : "Requester · demo"}</p>
             </div>
           </div>
         </nav>
@@ -1310,7 +1573,7 @@ export function SubmitWizard() {
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.22 }}
               >
-                {step === 0 && <PersonalStep form={form} email={session.email} currencyTouched={currencyTouched} />}
+                {step === 0 && <PersonalStep form={form} email={session.email} currencyTouched={currencyTouched} live={live} />}
                 {step === 1 && <CategoryStep form={form} settings={categorySettings} />}
                 {step === 2 && (
                   <AmountStep
@@ -1318,11 +1581,29 @@ export function SubmitWizard() {
                     maxUsd={limitFor(form.getValues("category"))}
                     currencyTouched={currencyTouched}
                     onCurrencyTouched={setCurrencyTouched}
+                    live={live}
                   />
                 )}
                 {step === 3 && <DueDateStep form={form} />}
                 {step === 4 && <StoryStep form={form} />}
-                {step === 5 && (
+                {step === 5 && live && (
+                  <LiveDocumentStep
+                    docs={liveDocs}
+                    onChange={(d) => {
+                      setLiveDocs(d);
+                      dirtyRef.current = true;
+                      if (d.length) {
+                        setDocError(undefined);
+                        setRememberedDoc(undefined);
+                      }
+                    }}
+                    acknowledged={docAck}
+                    onAcknowledge={setDocAck}
+                    error={docError}
+                    rememberedDoc={rememberedDoc}
+                  />
+                )}
+                {step === 5 && !live && (
                   <DocumentStep
                     doc={doc}
                     onChange={(d) => {
@@ -1346,14 +1627,17 @@ export function SubmitWizard() {
                     doc={doc}
                     rememberedDoc={rememberedDoc}
                     email={session.email}
-                    requireDocument={settings.requireDocument}
+                    requireDocument={requireDocument}
                     goTo={goTo}
+                    live={live}
+                    liveDocs={liveDocs}
+                    similar={similar ?? undefined}
                   />
                 )}
               </motion.div>
             </div>
             <div className="flex items-center justify-between gap-3 border-t bg-muted/30 p-4 sm:px-8">
-              <Button type="button" variant="ghost" onClick={() => goTo(step - 1)} disabled={step === 0}>
+              <Button type="button" variant="ghost" onClick={() => goTo(step - 1)} disabled={step === 0 || busy}>
                 <ArrowLeft /> Back
               </Button>
               {!isReview ? (
@@ -1361,15 +1645,29 @@ export function SubmitWizard() {
                   Continue <ArrowRight />
                 </Button>
               ) : (
-                <Button type="submit" disabled={form.formState.isSubmitting}>
-                  {form.formState.isSubmitting ? <Loader2 className="animate-spin" /> : <Send />}
-                  Submit for review
-                </Button>
+                <div className="flex min-w-0 items-center gap-3">
+                  {submitPhase && (
+                    <span role="status" aria-live="polite" className="hidden text-xs text-muted-foreground sm:inline">
+                      {submitPhase}
+                    </span>
+                  )}
+                  <Button type="submit" disabled={busy}>
+                    {busy ? <Loader2 className="animate-spin" /> : <Send />}
+                    Submit for review
+                  </Button>
+                </div>
               )}
             </div>
+            {submitPhase && (
+              <p role="status" className="border-t px-4 py-2 text-xs text-muted-foreground sm:hidden">
+                {submitPhase}
+              </p>
+            )}
           </Card>
           <p className="mt-3 text-xs text-muted-foreground">
-            Progress is saved automatically on this device. Bill documents are never saved — you&apos;d select yours again after a break.
+            {live
+              ? "Progress is saved automatically on this device. Files are uploaded only when you submit — you'd select them again after a break."
+              : <>Progress is saved automatically on this device. Bill documents are never saved — you&apos;d select yours again after a break.</>}
           </p>
           {step === 1 && form.watch("category") && (
             <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">

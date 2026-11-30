@@ -8,7 +8,7 @@ import { DemoAvatar } from "@/components/brand/demo-avatar";
 import { CountryLabel } from "@/components/requests/badges";
 import { EditProfileForm } from "@/components/profile/edit-profile-form";
 import { AccountProfileForm } from "@/components/profile/account-profile-form";
-import { DangerZoneCard, PreferencesCard, RoleCard, SafetyCard } from "@/components/profile/settings-cards";
+import { DangerZoneCard, EmailNotificationsCard, PreferencesCard, RoleCard, SafetyCard } from "@/components/profile/settings-cards";
 import { formatCurrency, formatDate, toUsd } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { useContributionsStore } from "@/store/contributions-store";
@@ -96,6 +96,7 @@ function ProfileView() {
         </div>
         <div className="grid content-start gap-6">
           <PreferencesCard />
+          {session.source === "supabase" && <EmailNotificationsCard />}
           <SafetyCard session={session} />
         </div>
       </div>

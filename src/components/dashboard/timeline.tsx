@@ -19,6 +19,7 @@ import {
   Heart,
   Pencil,
   ShieldCheck,
+  Sparkles,
   Undo2,
   X,
   type LucideIcon,
@@ -39,6 +40,9 @@ export type TimelineKind =
   | "withdrawn"
   | "status"
   | "report"
+  // Real requests (pledges are promises of support, never payments)
+  | "pledge"
+  | "published"
   // Moderation log
   | "approved"
   | "rejected"
@@ -68,6 +72,8 @@ const KIND_META: Record<TimelineKind, { icon: LucideIcon; tone: string; label: s
   withdrawn: { icon: Undo2, tone: "bg-muted text-muted-foreground", label: "Withdrawn" },
   status: { icon: ShieldCheck, tone: "bg-violet-500/12 text-violet-700 dark:text-violet-300", label: "Moderation" },
   report: { icon: Flag, tone: "bg-red-500/12 text-red-700 dark:text-red-300", label: "Report" },
+  pledge: { icon: Handshake, tone: "bg-primary/12 text-primary", label: "Pledge" },
+  published: { icon: Sparkles, tone: "bg-emerald-500/14 text-emerald-700 dark:text-emerald-300", label: "Published" },
   approved: { icon: BadgeCheck, tone: "bg-emerald-500/14 text-emerald-700 dark:text-emerald-300", label: "Approved" },
   rejected: { icon: XCircle, tone: "bg-red-500/12 text-red-700 dark:text-red-300", label: "Rejected" },
   info: { icon: MessageSquareMore, tone: "bg-sky-500/12 text-sky-700 dark:text-sky-300", label: "Info requested" },

@@ -7,10 +7,11 @@ import { CATEGORY_MAP, COUNTRY_MAP } from "@/lib/constants";
 import { dueLabel, formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/overlays";
-import { DemoAvatar } from "@/components/brand/demo-avatar";
 import { CategoryBadge, FictionalTag, VerificationBadge } from "@/components/requests/badges";
 import { FundingProgress, Money } from "@/components/requests/money";
 import { BillBreakdown } from "@/components/requests/bill-breakdown";
+import { RequesterAvatar } from "@/components/requests/request-card";
+import { isLiveRequest } from "@/components/requests/live-mode";
 
 /**
  * Full story for the top card, opened by swiping up, pressing ↑ or the info button.
@@ -37,6 +38,7 @@ export function StorySheet({
   const cat = CATEGORY_MAP[request.category];
   const country = COUNTRY_MAP[request.country];
   const remaining = Math.max(0, request.amount - request.amountRaised);
+  const live = isLiveRequest(request);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -44,12 +46,12 @@ export function StorySheet({
         <div className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-full bg-muted-foreground/25" aria-hidden />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-4 sm:px-8">
           <div className="flex items-start gap-4">
-            <DemoAvatar seed={request.image} rounded="2xl" className="size-16 shrink-0" label={`Fictional illustration of ${request.name}`} />
+            <RequesterAvatar request={request} rounded="2xl" className="size-16 shrink-0" />
             <div className="grid min-w-0 gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <CategoryBadge category={request.category} />
                 <VerificationBadge state={request.verification} />
-                <FictionalTag />
+                {!live && <FictionalTag />}
               </div>
               <SheetTitle className="text-xl font-semibold leading-snug tracking-tight text-balance">{request.title}</SheetTitle>
               <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -65,17 +67,24 @@ export function StorySheet({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <Money amount={request.amount} currency={request.currency} className="text-3xl font-semibold tracking-tight" />
               <span className="text-xs text-muted-foreground">
-                <Money amount={remaining} currency={request.currency} showUsdHint={false} /> still needed (simulated)
+                <Money amount={remaining} currency={request.currency} showUsdHint={false} /> {live ? "not yet pledged" : "still needed (simulated)"}
               </span>
             </div>
-            <FundingProgress raised={request.amountRaised} goal={request.amount} currency={request.currency} />
+            <FundingProgress raised={request.amountRaised} goal={request.amount} currency={request.currency} pledged={live} />
             <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <CalendarClock className="size-3.5" /> {formatDate(request.dueDate)} · {dueLabel(request.dueDate)}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="size-3.5" /> {request.supporters} supporters (simulated)
-              </span>
+              {live ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="size-3.5" /> {request.live?.interestedCount ?? 0} interested · {request.live?.pledgersCount ?? 0}{" "}
+                  {request.live?.pledgersCount === 1 ? "pledge" : "pledges"}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="size-3.5" /> {request.supporters} supporters (simulated)
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <cat.icon className="size-3.5" /> {cat.label}
               </span>
@@ -97,7 +106,9 @@ export function StorySheet({
           <BillBreakdown request={request} className="mt-6 p-5 sm:p-6" />
 
           <p className="mt-4 rounded-xl border border-dashed px-4 py-3 text-xs text-muted-foreground">
-            This person and story are fictional. Bill documents are never shown publicly, and swiping right never charges you.
+            {live
+              ? "A BillSwipe moderator reviewed this request and its bill document. That isn't an identity or financial verification. Bill documents are never shown publicly, and swiping right never charges you."
+              : "This person and story are fictional. Bill documents are never shown publicly, and swiping right never charges you."}
           </p>
         </div>
 

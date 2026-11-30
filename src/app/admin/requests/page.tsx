@@ -13,10 +13,18 @@ import { CATEGORIES, COUNTRIES, COUNTRY_MAP, STATUS_META } from "@/lib/constants
 import { formatCurrency, formatDate, percent, toUsd } from "@/lib/utils";
 import { FilterSelect, ResultCount, SearchInput, SortableHead, TableEmpty, Toolbar, sortBy, useSort } from "@/components/admin/table-tools";
 import { RequestDetailDrawer } from "@/components/admin/request-detail-drawer";
+import { useIsLiveAdmin } from "@/components/admin/live/use-live";
+import { LiveRequestsTable } from "@/components/admin/live/live-requests";
 
 type SortKey = "title" | "amount" | "progress" | "createdAt" | "dueDate";
 
+/** Real admin accounts see live database data; demo sessions keep the browser-only demo console. */
 export default function AdminRequestsPage() {
+  const live = useIsLiveAdmin();
+  return live ? <LiveRequestsTable /> : <DemoAdminRequestsPage />;
+}
+
+function DemoAdminRequestsPage() {
   const requests = useRequestsStore((s) => s.requests);
   const [q, setQ] = React.useState("");
   const [status, setStatus] = React.useState<"all" | RequestStatus>("all");

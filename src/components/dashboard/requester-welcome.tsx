@@ -43,8 +43,16 @@ const STEPS = [
   { icon: HandHeart, title: "Track simulated support", body: "Watch progress, supporters and activity here. No real money moves." },
 ];
 
+const LIVE_STEPS = [
+  { icon: FilePlus2, title: "Share your bill", body: "Seven short steps: the amount, due date, your story and the bill itself. About five minutes." },
+  { icon: ClipboardCheck, title: "A moderator reviews it", body: "A BillSwipe moderator checks the bill, then approves it or asks you for more details." },
+  { icon: Sparkles, title: "Donors discover it", body: "Approved requests appear in Discover, where donors swipe to show interest." },
+  { icon: HandHeart, title: "Follow pledges", body: "See interest and pledges here. A pledge is a promise of support — BillSwipe doesn't process payments." },
+];
+
 /** First-time requester experience shown instead of empty stats, charts and lists. */
-export function RequesterWelcome({ name }: { name: string }) {
+export function RequesterWelcome({ name, live }: { name: string; live?: boolean }) {
+  const steps = live ? LIVE_STEPS : STEPS;
   return (
     <section aria-labelledby="welcome-heading" className="grid gap-8 overflow-hidden rounded-3xl border bg-card p-6 shadow-soft sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center">
       <div className="grid justify-items-start gap-4">
@@ -53,7 +61,9 @@ export function RequesterWelcome({ name }: { name: string }) {
           Welcome, {name}. Let&apos;s share your first bill.
         </h2>
         <p className="max-w-md text-muted-foreground">
-          Tell donors what the bill is for and why it matters. Your bill document stays private, and every amount in this prototype is simulated.
+          {live
+            ? "Tell donors what the bill is for and why it matters. Your bill document stays private to you and BillSwipe moderators."
+            : "Tell donors what the bill is for and why it matters. Your bill document stays private, and every amount in this prototype is simulated."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button asChild size="lg">
@@ -66,11 +76,12 @@ export function RequesterWelcome({ name }: { name: string }) {
           </Button>
         </div>
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ShieldCheck className="size-4 text-primary" /> Documents never leave your browser in this demo.
+          <ShieldCheck className="size-4 text-primary" />{" "}
+          {live ? "Documents are stored privately and never shown to donors." : "Documents never leave your browser in this demo."}
         </p>
       </div>
       <ol className="grid gap-3" aria-label="What happens next">
-        {STEPS.map((s, i) => (
+        {steps.map((s, i) => (
           <li key={s.title} className="flex items-start gap-4 rounded-2xl border bg-muted/30 p-4 transition hover:border-primary/30 hover:bg-primary/5">
             <span className="relative grid size-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary">
               <s.icon className="size-5" />
@@ -102,6 +113,26 @@ export const TAB_EMPTY: Record<string, { title: string; description: string }> =
   completed: {
     title: "No completed requests yet",
     description: "When simulated support reaches a request's goal, it moves here. No real money is ever collected.",
+  },
+  closed: {
+    title: "No withdrawn or rejected requests",
+    description: "Requests you withdraw, or that a moderator doesn't approve, are kept here for your records.",
+  },
+};
+
+/** Empty-state copy for real accounts (no demo moderators, no simulated money). */
+export const LIVE_TAB_EMPTY: Record<string, { title: string; description: string }> = {
+  active: {
+    title: "No live requests right now",
+    description: "Requests go live in Discover once a BillSwipe moderator approves them. Check the Pending review tab for anything waiting.",
+  },
+  pending: {
+    title: "Nothing waiting for review",
+    description: "New and edited requests appear here while a moderator reviews them, along with any requests that need more information from you.",
+  },
+  completed: {
+    title: "No completed requests yet",
+    description: "Requests a moderator marks as completed are kept here for your records.",
   },
   closed: {
     title: "No withdrawn or rejected requests",
